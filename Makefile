@@ -2794,19 +2794,29 @@ setup-nextest:
 	mkdir -p $${CARGO_HOME:-$$HOME/.cargo}/bin
 	curl -LsSf https://get.nexte.st/$(NEXTEST_VERSION)/mac | tar zxf - -C $${CARGO_HOME:-$$HOME/.cargo}/bin
 	$${CARGO_HOME:-$$HOME/.cargo}/bin/cargo-nextest nextest --version
-# GameHub x86_64 Wine targets (in addition to upstream's ARM64X / aarch64-unix targets):
-OUT_x64      := windows/target/$(PE_x64)/$(PROFILE_DIR)
-OUT_unix_x64 := unix/target/x86_64-apple-darwin/$(PROFILE_DIR)
+# GameHub x86_64 + i386 Wine targets (in addition to upstream ARM64X / aarch64-unix targets):
+OUT_x64      := windows/target/x86_64-pc-windows-gnullvm/$(PROFILE)
+OUT_x86      := windows/target/i686-pc-windows-gnullvm/$(PROFILE)
+OUT_unix_x64 := unix/target/x86_64-apple-darwin/$(PROFILE)
 X64_CRT      := $(LLVM_MINGW)/x86_64-w64-mingw32/lib
-X64_SYSLIBS  := kernel32 user32 gdi32 advapi32 winmm version ucrt msvcrt mingw32 mingwex gcc gcc_eh
+X64_SYSLIBS  := mingw32 mingwex ucrt gdi32 advapi32 user32 kernel32 mincore ws2_32 winmm version msvcrt gcc gcc_eh
 
 define x64_link
-	$(ARM64X_LLD) -flavor link -lldmingw /dll /machine:x64 /def:windows/$(2) \
-	/opt:ref,icf /debug /pdb:$(OUT_x64)/$(1).pdb /pdbaltpath:%_PDB% /out:$(OUT_x64)/$(1).dll \
+	$(LLVM_MINGW)/bin/lld-link -lldmingw /dll /machine:x64 /nodefaultlib /opt:ref,icf \
+	/def:windows/$(2) /debug /pdb:$(OUT_x64)/$(1).pdb /pdbaltpath:%_PDB% /out:$(OUT_x64)/$(1).dll \
 	$(X64_CRT)/dllcrt2.o $(OUT_x64)/$(1).lib \
 	$(foreach lib,$(X64_SYSLIBS),$(X64_CRT)/lib$(lib).a) \
 	"$$('$(LLVM_MINGW)/bin/clang' --target=x86_64-w64-mingw32 -print-libgcc-file-name)" \
 	$(WINE_SDK)/lib/wine/x86_64-windows/libntdll.a
+endef
+
+define x86_link
+	$(LLVM_MINGW)/bin/lld-link -lldmingw /dll /machine:x86 /nodefaultlib /opt:ref,icf /largeaddressaware \
+	/def:windows/$(2) /debug /pdb:$(OUT_x86)/$(1).pdb /pdbaltpath:%_PDB% /out:$(OUT_x86)/$(1).dll \
+	$(I686_CRT)/dllcrt2.o $(OUT_x86)/$(1).lib \
+	$(foreach lib,$(I686_SYSLIBS),$(I686_CRT)/lib$(lib).a) \
+	"$$('$(LLVM_MINGW)/bin/clang' --target=i686-w64-mingw32 -print-libgcc-file-name)" \
+	$(WINE_SDK)/lib/wine/i386-windows/libntdll.a
 endef
 
 windows-x64:
@@ -2814,7 +2824,7 @@ windows-x64:
 	@test -f "$(WINE_SDK)/lib/wine/x86_64-windows/libntdll.a" || { echo "WINE_SDK=$(WINE_SDK) has no x86_64 libntdll.a" >&2; exit 2; }
 	$(LLVM_MINGW_REQUIRE)
 	cd windows && for crate in mtld3d d3d9; do \
-		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target $(PE_x64) \
+		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target x86_64-pc-windows-gnullvm \
 			-p $$crate --crate-type staticlib $(FRAME_POINTERS) || exit ; \
 	done
 	$(call x64_link,mtld3d,shim/mtld3d.def)
@@ -2822,28 +2832,9 @@ windows-x64:
 	$(WINEBUILD) --builtin $(OUT_x64)/mtld3d.dll
 	$(WINEBUILD) --fake-module -o $(OUT_x64)/mtld3d.fake.dll -b x86_64-windows --dll $(OUT_x64)/mtld3d.dll
 
-unix-x64:
-	cd unix && cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target x86_64-apple-darwin \
-		-p mtld3d-unix --crate-type cdylib $(FRAME_POINTERS) -- -C link-arg=-Wl,-install_name,@rpath/mtld3d.so
-	cp -c $(OUT_unix_x64)/libmtld3d_unix.dylib $(OUT_unix_x64)/mtld3d.so
-	rm -rf $(OUT_unix_x64)/mtld3d.so.dSYM
-	dsymutil $(OUT_unix_x64)/mtld3d.so
-
-OUT_x86      := windows/target/i686-pc-windows-gnullvm/$(PROFILE_DIR)
-X86_CRT      := $(LLVM_MINGW)/i686-w64-mingw32/lib
-X86_SYSLIBS  := kernel32 user32 gdi32 advapi32 winmm version ucrt msvcrt mingw32 mingwex gcc gcc_eh
-
-define x86_link
-	$(ARM64X_LLD) -flavor link -lldmingw /dll /machine:x86 /def:windows/$(2) \
-	/opt:ref,icf /debug /pdb:$(OUT_x86)/$(1).pdb /pdbaltpath:%_PDB% /out:$(OUT_x86)/$(1).dll \
-	$(X86_CRT)/dllcrt2.o $(OUT_x86)/$(1).lib \
-	$(foreach lib,$(X86_SYSLIBS),$(X86_CRT)/lib$(lib).a) \
-	"$$('$(LLVM_MINGW)/bin/clang' --target=i686-w64-mingw32 -print-libgcc-file-name)" \
-	$(WINE_SDK)/lib/wine/i386-windows/libntdll.a
-endef
-
 windows-x86:
 	@test -x "$(WINEBUILD)" || { echo "WINE_SDK=$(WINE_SDK) has no bin/winebuild" >&2; exit 2; }
+	@test -f "$(WINE_SDK)/lib/wine/i386-windows/libntdll.a" || { echo "WINE_SDK=$(WINE_SDK) has no i386 libntdll.a" >&2; exit 2; }
 	$(LLVM_MINGW_REQUIRE)
 	cd windows && for crate in mtld3d d3d9; do \
 		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target i686-pc-windows-gnullvm \
@@ -2853,3 +2844,10 @@ windows-x86:
 	$(call x86_link,d3d9,d3d9/d3d9.def)
 	$(WINEBUILD) --builtin $(OUT_x86)/mtld3d.dll
 	$(WINEBUILD) --fake-module -o $(OUT_x86)/mtld3d.fake.dll -b i386-windows --dll $(OUT_x86)/mtld3d.dll
+
+unix-x64:
+	cd unix && cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target x86_64-apple-darwin \
+		-p mtld3d-unix --crate-type cdylib $(FRAME_POINTERS) -- -C link-arg=-Wl,-install_name,@rpath/mtld3d.so
+	cp -c $(OUT_unix_x64)/libmtld3d_unix.dylib $(OUT_unix_x64)/mtld3d.so
+	rm -rf $(OUT_unix_x64)/mtld3d.so.dSYM
+	dsymutil $(OUT_unix_x64)/mtld3d.so
