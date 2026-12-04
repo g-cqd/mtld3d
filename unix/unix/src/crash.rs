@@ -1017,18 +1017,24 @@ const FRAME_CAP: c_int = 64;
 /// Byte offset of the saved stack pointer within `__darwin_mcontext64`.
 ///
 /// `__sp`, which follows `__x[29]`, `__fp`, `__lr`.
+#[cfg(target_arch = "x86_64")]
+const SP_OFFSET: usize = 72;
 #[cfg(target_arch = "aarch64")]
 const SP_OFFSET: usize = 264;
 
 /// Byte offset of the register carrying a called method's first argument.
 ///
-/// `__x0` is the AAPCS64 first argument, i.e. a COM call's `this`.
+/// `x86_64` `__rcx` (Win64 ABI) or `aarch64` `__x0` (AAPCS64).
+#[cfg(target_arch = "x86_64")]
+const ARG0_OFFSET: usize = 32;
 #[cfg(target_arch = "aarch64")]
 const ARG0_OFFSET: usize = 16;
 
 /// Byte offset of the register carrying a native call's first argument.
 ///
-/// `__x0`, which is what a framework or the Objective-C runtime was handed.
+/// `x86_64` `__rdi` (System V ABI) or `aarch64` `__x0`.
+#[cfg(target_arch = "x86_64")]
+const NATIVE_ARG0_OFFSET: usize = 48;
 #[cfg(target_arch = "aarch64")]
 const NATIVE_ARG0_OFFSET: usize = 16;
 
@@ -1037,25 +1043,37 @@ const NATIVE_ARG0_OFFSET: usize = 16;
 const LR_OFFSET: usize = 256;
 
 /// Label for the first-argument register in the fault report.
+#[cfg(target_arch = "x86_64")]
+const ARG0_LABEL: &[u8] = b"rcx(this)=";
+#[cfg(target_arch = "aarch64")]
 const ARG0_LABEL: &[u8] = b"x0(this)=";
 
 /// Label for the caller address in the fault report, naming where it came from.
+#[cfg(target_arch = "x86_64")]
+const CALLER_LABEL: &[u8] = b"caller(ret@rsp)=";
+#[cfg(target_arch = "aarch64")]
 const CALLER_LABEL: &[u8] = b"caller(lr)=";
 
 /// The return address of the frame that faulted.
-///
-/// `BLR` leaves it in `__lr` rather than on the stack, so this needs no
-/// memory read at all and stays valid even when the stack pointer is garbage.
+#[cfg(target_arch = "aarch64")]
 const fn caller_pc(ctx: *mut c_void) -> u64 {
     mcontext_u64(ctx, LR_OFFSET)
 }
 
+#[cfg(target_arch = "x86_64")]
+fn caller_pc(ctx: *mut c_void) -> u64 {
+    let sp = mcontext_u64(ctx, SP_OFFSET);
+    if sp == 0 || (sp & 0x7) != 0 {
+        return 0;
+    }
+    // SAFETY: best-effort read inside crash handler; re-entrancy guard catches faults.
+    unsafe { (sp as *const u64).read_unaligned() }
+}
+
 /// The faulting program counter from a signal `ucontext`, or 0 if it can't be read.
-///
-/// `uc_mcontext` is a pointer to `__darwin_mcontext64`, sitting at byte offset
-/// 0x30 in `ucontext_t`. `__pc` follows the 16-byte exception state and 32
-/// thread-state `u64`s (272).
 const fn fault_pc(ctx: *mut c_void) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    const PC_OFFSET: usize = 144;
     #[cfg(target_arch = "aarch64")]
     const PC_OFFSET: usize = 272;
 
