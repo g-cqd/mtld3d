@@ -2795,11 +2795,11 @@ setup-nextest:
 	curl -LsSf https://get.nexte.st/$(NEXTEST_VERSION)/mac | tar zxf - -C $${CARGO_HOME:-$$HOME/.cargo}/bin
 	$${CARGO_HOME:-$$HOME/.cargo}/bin/cargo-nextest nextest --version
 # GameHub x86_64 + i386 Wine targets (in addition to upstream ARM64X / aarch64-unix targets):
-OUT_x64      := windows/target/x86_64-pc-windows-gnullvm/$(PROFILE)
-OUT_x86      := windows/target/i686-pc-windows-gnullvm/$(PROFILE)
+OUT_x64      := windows/target/x86_64-pc-windows-msvc/$(PROFILE)
+OUT_x86      := windows/target/i686-pc-windows-msvc/$(PROFILE)
 OUT_unix_x64 := unix/target/x86_64-apple-darwin/$(PROFILE)
 X64_CRT      := $(LLVM_MINGW)/x86_64-w64-mingw32/lib
-X64_SYSLIBS  := mingw32 mingwex ucrt gdi32 advapi32 user32 kernel32 mincore ws2_32 winmm version msvcrt gcc gcc_eh
+X64_SYSLIBS  := mingw32 mingwex ucrt gdi32 advapi32 user32 kernel32 mincore ws2_32 ntdll msvcrt
 
 define x64_link
 	$(LLVM_MINGW)/bin/lld-link -lldmingw /dll /machine:x64 /nodefaultlib /opt:ref,icf \
@@ -2824,7 +2824,7 @@ windows-x64:
 	@test -f "$(WINE_SDK)/lib/wine/x86_64-windows/libntdll.a" || { echo "WINE_SDK=$(WINE_SDK) has no x86_64 libntdll.a" >&2; exit 2; }
 	$(LLVM_MINGW_REQUIRE)
 	cd windows && for crate in mtld3d d3d9; do \
-		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target x86_64-pc-windows-gnullvm \
+		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target x86_64-pc-windows-msvc \
 			-p $$crate --crate-type staticlib $(FRAME_POINTERS) || exit ; \
 	done
 	$(call x64_link,mtld3d,shim/mtld3d.def)
@@ -2837,7 +2837,7 @@ windows-x86:
 	@test -f "$(WINE_SDK)/lib/wine/i386-windows/libntdll.a" || { echo "WINE_SDK=$(WINE_SDK) has no i386 libntdll.a" >&2; exit 2; }
 	$(LLVM_MINGW_REQUIRE)
 	cd windows && for crate in mtld3d d3d9; do \
-		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target i686-pc-windows-gnullvm \
+		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target i686-pc-windows-msvc \
 			-p $$crate --crate-type staticlib $(FRAME_POINTERS) || exit ; \
 	done
 	$(call x86_link,mtld3d,shim/mtld3d.def)
