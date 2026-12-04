@@ -18,6 +18,7 @@ fn main() {
     let (lib_arch, object_arch) = match target.split('-').next().expect("target triple has an arch")
     {
         "i686" => ("i386-windows", "i386-windows"),
+        "x86_64" => ("x86_64-windows", "x86_64-windows"),
         "aarch64" => ("aarch64-windows", "aarch64-windows"),
         "arm64ec" => ("aarch64-windows", "arm64ec-windows"),
         arch => panic!("no Wine builtin directory known for target arch `{arch}`"),
