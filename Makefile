@@ -2810,7 +2810,8 @@ define x64_link
 endef
 
 windows-x64:
-	$(WINE_SDK_REQUIRE)
+	@test -x "$(WINEBUILD)" || { echo "WINE_SDK=$(WINE_SDK) has no bin/winebuild" >&2; exit 2; }
+	@test -f "$(WINE_SDK)/lib/wine/x86_64-windows/libntdll.a" || { echo "WINE_SDK=$(WINE_SDK) has no x86_64 libntdll.a" >&2; exit 2; }
 	$(LLVM_MINGW_REQUIRE)
 	cd windows && for crate in mtld3d d3d9; do \
 		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target $(PE_x64) \
@@ -2827,3 +2828,28 @@ unix-x64:
 	cp -c $(OUT_unix_x64)/libmtld3d_unix.dylib $(OUT_unix_x64)/mtld3d.so
 	rm -rf $(OUT_unix_x64)/mtld3d.so.dSYM
 	dsymutil $(OUT_unix_x64)/mtld3d.so
+
+OUT_x86      := windows/target/i686-pc-windows-gnullvm/$(PROFILE_DIR)
+X86_CRT      := $(LLVM_MINGW)/i686-w64-mingw32/lib
+X86_SYSLIBS  := kernel32 user32 gdi32 advapi32 winmm version ucrt msvcrt mingw32 mingwex gcc gcc_eh
+
+define x86_link
+	$(ARM64X_LLD) -flavor link -lldmingw /dll /machine:x86 /def:windows/$(2) \
+	/opt:ref,icf /debug /pdb:$(OUT_x86)/$(1).pdb /pdbaltpath:%_PDB% /out:$(OUT_x86)/$(1).dll \
+	$(X86_CRT)/dllcrt2.o $(OUT_x86)/$(1).lib \
+	$(foreach lib,$(X86_SYSLIBS),$(X86_CRT)/lib$(lib).a) \
+	"$$('$(LLVM_MINGW)/bin/clang' --target=i686-w64-mingw32 -print-libgcc-file-name)" \
+	$(WINE_SDK)/lib/wine/i386-windows/libntdll.a
+endef
+
+windows-x86:
+	@test -x "$(WINEBUILD)" || { echo "WINE_SDK=$(WINE_SDK) has no bin/winebuild" >&2; exit 2; }
+	$(LLVM_MINGW_REQUIRE)
+	cd windows && for crate in mtld3d d3d9; do \
+		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target i686-pc-windows-gnullvm \
+			-p $$crate --crate-type staticlib $(FRAME_POINTERS) || exit ; \
+	done
+	$(call x86_link,mtld3d,shim/mtld3d.def)
+	$(call x86_link,d3d9,d3d9/d3d9.def)
+	$(WINEBUILD) --builtin $(OUT_x86)/mtld3d.dll
+	$(WINEBUILD) --fake-module -o $(OUT_x86)/mtld3d.fake.dll -b i386-windows --dll $(OUT_x86)/mtld3d.dll
