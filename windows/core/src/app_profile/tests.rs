@@ -551,7 +551,7 @@ const FAR_CRY_2: [(&str, &str); 3] = [
 
 #[test]
 fn the_far_cry_2_profile_reports_the_adapter_vendor_its_alpha_to_coverage_needs() {
-    let id = AppIdentity::new("FarCry2.exe".to_owned(), Some(&blob(&FAR_CRY_2)));
+    let id = AppIdentity::new("FarCry2.exe".to_owned(), Some(&blob(&FAR_CRY_2)), None);
     let profile = lookup(&id).expect("the Far Cry 2 profile matches the real binary's resource");
     assert_eq!(profile.name(), "farcry2");
     assert_eq!(parse(None, "", None).adapter_spoof, AdapterSpoof::None);
@@ -560,7 +560,7 @@ fn the_far_cry_2_profile_reports_the_adapter_vendor_its_alpha_to_coverage_needs(
         AdapterSpoof::Nvidia
     );
     // The installed file is lower case on a case-insensitive volume.
-    let lower = AppIdentity::new("farcry2.exe".to_owned(), Some(&blob(&FAR_CRY_2)));
+    let lower = AppIdentity::new("farcry2.exe".to_owned(), Some(&blob(&FAR_CRY_2)), None);
     assert_eq!(lookup(&lower).map(AppProfile::name), Some("farcry2"));
     // A user's file still wins, key by key.
     assert_eq!(
@@ -571,13 +571,13 @@ fn the_far_cry_2_profile_reports_the_adapter_vendor_its_alpha_to_coverage_needs(
 
 #[test]
 fn the_far_cry_2_profile_leaves_other_ubisoft_programs_alone() {
-    let editor = AppIdentity::new("FC2Editor.exe".to_owned(), Some(&blob(&FAR_CRY_2)));
+    let editor = AppIdentity::new("FC2Editor.exe".to_owned(), Some(&blob(&FAR_CRY_2)), None);
     assert!(lookup(&editor).is_none());
     let other = blob(&[
         ("CompanyName", "Somebody Else"),
         ("ProductName", "Far Cry 2"),
         ("OriginalFilename", "FarCry2.exe"),
     ]);
-    let id = AppIdentity::new("FarCry2.exe".to_owned(), Some(&other));
+    let id = AppIdentity::new("FarCry2.exe".to_owned(), Some(&other), None);
     assert!(lookup(&id).is_none());
 }

@@ -2794,3 +2794,36 @@ setup-nextest:
 	mkdir -p $${CARGO_HOME:-$$HOME/.cargo}/bin
 	curl -LsSf https://get.nexte.st/$(NEXTEST_VERSION)/mac | tar zxf - -C $${CARGO_HOME:-$$HOME/.cargo}/bin
 	$${CARGO_HOME:-$$HOME/.cargo}/bin/cargo-nextest nextest --version
+# GameHub x86_64 Wine targets (in addition to upstream's ARM64X / aarch64-unix targets):
+OUT_x64      := windows/target/$(PE_x64)/$(PROFILE_DIR)
+OUT_unix_x64 := unix/target/x86_64-apple-darwin/$(PROFILE_DIR)
+X64_CRT      := $(LLVM_MINGW)/x86_64-w64-mingw32/lib
+X64_SYSLIBS  := kernel32 user32 gdi32 advapi32 winmm version ucrt msvcrt mingw32 mingwex gcc gcc_eh
+
+define x64_link
+	$(ARM64X_LLD) -flavor link -lldmingw /dll /machine:x64 /def:windows/$(2) \
+	/opt:ref,icf /debug /pdb:$(OUT_x64)/$(1).pdb /pdbaltpath:%_PDB% /out:$(OUT_x64)/$(1).dll \
+	$(X64_CRT)/dllcrt2.o $(OUT_x64)/$(1).lib \
+	$(foreach lib,$(X64_SYSLIBS),$(X64_CRT)/lib$(lib).a) \
+	"$$('$(LLVM_MINGW)/bin/clang' --target=x86_64-w64-mingw32 -print-libgcc-file-name)" \
+	$(WINE_SDK)/lib/wine/x86_64-windows/libntdll.a
+endef
+
+windows-x64:
+	$(WINE_SDK_REQUIRE)
+	$(LLVM_MINGW_REQUIRE)
+	cd windows && for crate in mtld3d d3d9; do \
+		cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target $(PE_x64) \
+			-p $$crate --crate-type staticlib $(FRAME_POINTERS) || exit ; \
+	done
+	$(call x64_link,mtld3d,shim/mtld3d.def)
+	$(call x64_link,d3d9,d3d9/d3d9.def)
+	$(WINEBUILD) --builtin $(OUT_x64)/mtld3d.dll
+	$(WINEBUILD) --fake-module -o $(OUT_x64)/mtld3d.fake.dll -b x86_64-windows --dll $(OUT_x64)/mtld3d.dll
+
+unix-x64:
+	cd unix && cargo +$(RUST_STABLE) rustc --profile $(PROFILE) --target x86_64-apple-darwin \
+		-p mtld3d-unix --crate-type cdylib $(FRAME_POINTERS) -- -C link-arg=-Wl,-install_name,@rpath/mtld3d.so
+	cp -c $(OUT_unix_x64)/libmtld3d_unix.dylib $(OUT_unix_x64)/mtld3d.so
+	rm -rf $(OUT_unix_x64)/mtld3d.so.dSYM
+	dsymutil $(OUT_unix_x64)/mtld3d.so
